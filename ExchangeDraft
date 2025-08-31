@@ -1,0 +1,53 @@
+import requests
+
+def get_exchange_rate(from_currency, to_currency):
+    """
+    Grabs the echange rate from one type of currency to another using API. 
+    Returns the amount
+    """
+    if from_currency == to_currency:
+        return 1.0
+    url = f"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/{from_currency}.json"
+    try:
+        response = request.get(url)
+#Gives Error for bad codes
+        response.raise_for_status
+        data = response_for_status()
+        return data [from_currency][to_currency]
+    except request.exceptions.RequestException as e:
+        raise ValueError(f"Error fetching exchange rate: {e}")
+    except KeyError:
+        raise ValueError(f"Invalid currency Codes: {from_currency} to {to_currency}")
+
+def main():
+        print("Exchange rate with Percent differences")
+        print("3-letter currency codes usd,eur,btc")
+
+        item_name = input ("What is the item: ")
+        cost1 = float(input("Enter the cos of first item: "))
+        curr1 = input("Please put first  code: ").lower().strip()
+        cost2 = float(input(" Enter cost of second item "))
+        curr2 = input("Enter second code:  ").lower().strip()
+        base_curr = input("Enter the base currency code to compair: ").lower().strop()
+
+#Converts both cost to get percentage 
+        rate1 = get_exchange_rate(curr1, base_curr)
+        converted_cost1 = cost1 * rate1
+
+        rate2 = get_exchange_rate(curr2, base_curr)
+        converted_cost2 = cost2 * rate2 
+
+#Calculate Percent Diff
+if converted_cost1 == 0:
+    percent_cost1 == 0.0
+else:
+     percent_diff == 100 * (converted_cost2 - converted_cost1) / converted_cost1
+
+#Show results
+print(f"\n{item_name} cost in {base_curr.upper()}:")
+print(f"From {curr1.upper()}: {converted_cost1:.2f} {base_curr.upper()}")
+print(f"From {curr2.upper()}: {converted_cost2:.2f} {base_curr.upper()}")
+print(f"Percentage difference (second vs first): {percent_diff:.2f}%")
+
+if __name__ == "__main__":
+    main()
