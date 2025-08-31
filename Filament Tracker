@@ -1,0 +1,260 @@
+import tkinter as tk
+from tkinter import ttk, messagebox
+import json
+import os
+from datetime import datetime
+
+
+class FilamentSpool:
+    def __init__(self, spool_id, initial_weight=1000):
+        self.spool_id = spool_id
+        self.initial_weight = initial_weight
+        self.current_weight = initial_weight
+        self.print_history = []
+
+    def add_print_job(self, filament_used, job_name="Unnamed Print"):
+        if filament_used > self.current_weight:
+            return False
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        job = {
+            'name': job_name,
+            'filament_used': filament_used,
+            'timestamp': timestamp,
+            'remaining': self.current_weight - filament_used
+        }
+        self.current_weight -= filament_used
+        self.print_history.append(job)
+        return True
+
+    def get_remaining(self):
+        return self.current_weight
+
+    def reset(self):
+        self.current_weight = self.initial_weight
+        self.print_history = []
+
+
+class FilamentTracker:
+    def __init__(self):
+        self.spools = {}
+        self.data_file = "filament_history.json"
+        self.load_history()
+
+    def load_history(self):
+        if os.path.exists(self.data_file):
+            with open(self.data_file, 'r') as f:
+                try:
+                    data = json.load(f)
+                    if isinstance(data, dict) and 'current_weight' in data and 'history' in data:
+                        spool = FilamentSpool("Spool 1")
+                        spool.current_weight = float(data.get('current_weight', 1000))
+                        spool.print_history = data.get('history', [])
+                        self.spools["Spool 1"] = spool
+                    else:
+                        for spool_id, spool_data in data.items():
+                            if isinstance(spool_data, dict):
+                                spool = FilamentSpool(spool_id)
+                                spool.current_weight = float(spool_data.get('current_weight', 1000))
+                                spool.print_history = spool_data.get('history', [])
+                                self.spools[spool_id] = spool
+                except (json.JSONDecodeError, ValueError):
+                    self.spools["Spool 1"] = FilamentSpool("Spool 1")
+        if not self.spools:
+            self.spools["Spool 1"] = FilamentSpool("Spool 1")
+
+    def save_history(self):
+        data = {}
+        for spool_id, spool in self.spools.items():
+            data[spool_id] = {
+                'current_weight': spool.current_weight,
+                'history': spool.print_history
+            }
+        with open(self.data_file, 'w') as f:
+            json.dump(data, f, indent=4)
+
+    def add_spool(self, spool_id):
+        if spool_id not in self.spools:
+            self.spools[spool_id] = FilamentSpool(spool_id)
+            self.save_history()
+
+    def rename_spool(self, old_id, new_id):
+        if old_id in self.spools and new_id not in self.spools:
+            self.spools[new_id] = self.spools.pop(old_id)
+            self.spools[new_id].spool_id = new_id
+            self.save_history()
+            return True
+        return False
+
+
+class FilamentGUI:
+    def __init__(self, root):
+        self.tracker = FilamentTracker()
+        self.root = root
+        self.root.title("3D Printer Filament Tracker")
+        self.root.geometry("700x500")
+
+        # Main frame
+        self.main_frame = ttk.Frame(root, padding="10")
+        self.main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+
+        # Spool selection
+        ttk.Label(self.main_frame, text="Select Spool:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        self.spool_var = tk.StringVar()
+        self.spool_dropdown = ttk.Combobox(self.main_frame, textvariable=self.spool_var)
+        self.spool_dropdown.grid(row=0, column=1, pady=5)
+        self.update_spool_dropdown()
+        self.spool_dropdown.bind('<<ComboboxSelected>>', self.update_display)
+
+        # Remaining filament label
+        self.remaining_var = tk.StringVar()
+        self.remaining_label = ttk.Label(self.main_frame, textvariable=self.remaining_var)
+        self.remaining_label.grid(row=1, column=0, columnspan=2, pady=5)
+
+        # Add print job section
+        ttk.Label(self.main_frame, text="Filament Used (g):").grid(row=2, column=0, sticky=tk.W, pady=5)
+        self.filament_entry = ttk.Entry(self.main_frame)
+        self.filament_entry.grid(row=2, column=1, pady=5)
+
+        ttk.Label(self.main_frame, text="Job Name:").grid(row=3, column=0, sticky=tk.W, pady=5)
+        self.name_entry = ttk.Entry(self.main_frame)
+        self.name_entry.grid(row=3, column=1, pady=5)
+
+        ttk.Button(self.main_frame, text="Add Print Job", command=self.add_job).grid(row=4, column=0, columnspan=2,
+                                                                                     pady=5)
+
+        # History display
+        self.history_tree = ttk.Treeview(self.main_frame, columns=("Name", "Used", "Remaining", "Date"),
+                                         show="headings")
+        self.history_tree.heading("Name", text="Job Name")
+        self.history_tree.heading("Used", text="Used (g)")
+        self.history_tree.heading("Remaining", text="Remaining (g)")
+        self.history_tree.heading("Date", text="Date")
+        self.history_tree.column("Name", width=150)
+        self.history_tree.column("Used", width=80)
+        self.history_tree.column("Remaining", width=80)
+        self.history_tree.column("Date", width=150)
+        self.history_tree.grid(row=5, column=0, columnspan=2, pady=10)
+
+        # Buttons frame
+        btn_frame = ttk.Frame(self.main_frame)
+        btn_frame.grid(row=6, column=0, columnspan=2, pady=10)
+        ttk.Button(btn_frame, text="Add New Spool", command=self.add_new_spool).grid(row=0, column=0, padx=5)
+        ttk.Button(btn_frame, text="Reset Current Spool", command=self.reset_spool).grid(row=0, column=1, padx=5)
+        ttk.Button(btn_frame, text="Rename Spool", command=self.rename_spool_dialog).grid(row=0, column=2, padx=5)
+
+        self.update_display()
+
+    def update_spool_dropdown(self):
+        self.spool_dropdown['values'] = list(self.tracker.spools.keys())
+        if not self.spool_var.get() and self.tracker.spools:
+            self.spool_var.set(list(self.tracker.spools.keys())[0])
+
+    def update_remaining_label(self):
+        current_spool = self.spool_var.get()
+        if current_spool and current_spool in self.tracker.spools:
+            remaining = self.tracker.spools[current_spool].get_remaining()
+            self.remaining_var.set(f"Spool '{current_spool}' Remaining: {remaining}g")
+
+    def update_history(self):
+        self.history_tree.delete(*self.history_tree.get_children())
+        current_spool = self.spool_var.get()
+        if current_spool and current_spool in self.tracker.spools:
+            for job in self.tracker.spools[current_spool].print_history:
+                self.history_tree.insert("", "end", values=(
+                    job['name'],
+                    job['filament_used'],
+                    job['remaining'],
+                    job['timestamp']
+                ))
+
+    def update_display(self, event=None):
+        self.update_remaining_label()
+        self.update_history()
+
+    def add_job(self):
+        current_spool = self.spool_var.get()
+        if not current_spool:
+            messagebox.showerror("Error", "Please select or add a spool first!")
+            return
+
+        try:
+            filament_used = float(self.filament_entry.get())
+            if filament_used <= 0:
+                messagebox.showerror("Error", "Filament amount must be positive!")
+                return
+
+            job_name = self.name_entry.get().strip() or "Unnamed Print"
+            if self.tracker.spools[current_spool].add_print_job(filament_used, job_name):
+                self.tracker.save_history()
+                self.update_display()
+                self.filament_entry.delete(0, tk.END)
+                self.name_entry.delete(0, tk.END)
+                messagebox.showinfo("Success",
+                                    f"Print job added to {current_spool}. Remaining: {self.tracker.spools[current_spool].get_remaining()}g")
+            else:
+                messagebox.showerror("Error",
+                                     f"Not enough filament remaining ({self.tracker.spools[current_spool].get_remaining()}g)!")
+        except ValueError:
+            messagebox.showerror("Error", "Please enter a valid number for filament used!")
+
+    def add_new_spool(self):
+        spool_id = f"Spool {len(self.tracker.spools) + 1}"
+        self.tracker.add_spool(spool_id)
+        self.update_spool_dropdown()
+        self.spool_var.set(spool_id)
+        self.update_display()
+        messagebox.showinfo("Success", f"Added new spool: {spool_id}")
+
+    def reset_spool(self):
+        current_spool = self.spool_var.get()
+        if not current_spool:
+            messagebox.showerror("Error", "No spool selected!")
+            return
+        if messagebox.askyesno("Confirm", f"Are you sure you want to reset {current_spool}?"):
+            self.tracker.spools[current_spool].reset()
+            self.tracker.save_history()
+            self.update_display()
+            messagebox.showinfo("Success", f"Reset {current_spool} to 1000g")
+
+    def rename_spool_dialog(self):
+        current_spool = self.spool_var.get()
+        if not current_spool:
+            messagebox.showerror("Error", "No spool selected!")
+            return
+
+        # Create dialog window
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Rename Spool")
+        dialog.geometry("300x150")
+        dialog.transient(self.root)
+        dialog.grab_set()
+
+        ttk.Label(dialog, text=f"Current name: {current_spool}").pack(pady=10)
+        ttk.Label(dialog, text="New name:").pack()
+
+        new_name_var = tk.StringVar()
+        name_entry = ttk.Entry(dialog, textvariable=new_name_var)
+        name_entry.pack(pady=5)
+
+        def do_rename():
+            new_name = new_name_var.get().strip()
+            if not new_name:
+                messagebox.showerror("Error", "Please enter a name!", parent=dialog)
+                return
+            if self.tracker.rename_spool(current_spool, new_name):
+                self.update_spool_dropdown()
+                self.spool_var.set(new_name)
+                self.update_display()
+                dialog.destroy()
+                messagebox.showinfo("Success", f"Renamed spool to {new_name}")
+            else:
+                messagebox.showerror("Error", f"Name '{new_name}' already exists!", parent=dialog)
+
+        ttk.Button(dialog, text="Rename", command=do_rename).pack(pady=10)
+        ttk.Button(dialog, text="Cancel", command=dialog.destroy).pack()
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = FilamentGUI(root)
+    root.mainloop()
